@@ -127,3 +127,29 @@ def test_unverified_restore_temp_stays_private(tmp_path, monkeypatch):
     assert observed == [0o600]
     assert target.read_bytes() == b"changed=yes\n"
     assert not list(tmp_path.glob(".remedyops-restore-*"))
+
+
+def test_cleanup_failure_preserves_rollback_failure(tmp_path, monkeypatch, caplog):
+    target, backup = make_files(tmp_path)
+    from pathlib import Path
+    real_unlink = Path.unlink
+
+    def fail_temp_unlink(path, *args, **kwargs):
+        if path.name.startswith(".remedyops-restore-"):
+            raise PermissionError("simulated cleanup failure")
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", fail_temp_unlink)
+    try:
+        result = safety.restore_backup_after_verification_failure(
+            target, backup, digest(b"wrong")
+        )
+        assert result == "rollback_failed"
+        assert target.read_bytes() == b"changed=yes\n"
+        temps = list(tmp_path.glob(".remedyops-restore-*"))
+        assert len(temps) == 1
+        assert temps[0].stat().st_mode & 0o777 == 0o600
+        assert "manual cleanup required" in caplog.text
+    finally:
+        for path in tmp_path.glob(".remedyops-restore-*"):
+            real_unlink(path)
