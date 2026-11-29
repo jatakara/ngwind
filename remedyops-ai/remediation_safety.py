@@ -5,6 +5,7 @@ Never invoke this module against production hosts or arbitrary remote paths.
 
 import hashlib
 import hmac
+import logging
 import os
 from pathlib import Path
 import stat
@@ -66,7 +67,14 @@ def restore_backup_after_verification_failure(
         return "rollback_failed"
     finally:
         if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
+            try:
+                temp_path.unlink(missing_ok=True)
+            except OSError:
+                # Preserve the failure status and surface the need for cleanup.
+                # Do not log paths or backup contents.
+                logging.getLogger(__name__).error(
+                    "Rollback temporary file cleanup failed; manual cleanup required"
+                )
 
 
 def verify_restored_bytes(target: Path, expected_sha256: str) -> bool:
