@@ -153,3 +153,39 @@ def test_cleanup_failure_preserves_rollback_failure(tmp_path, monkeypatch, caplo
     finally:
         for path in tmp_path.glob(".remedyops-restore-*"):
             real_unlink(path)
+
+
+def test_growing_backup_does_not_expand_restore_temp(tmp_path, monkeypatch):
+    target, backup = make_files(tmp_path)
+    expected = digest(backup.read_bytes())
+    initial_size = backup.stat().st_size
+    real_fstat = safety.os.fstat
+    backup_inode = backup.stat().st_ino
+    grown = False
+
+    def grow_after_stat(fd):
+        nonlocal grown
+        metadata = real_fstat(fd)
+        if metadata.st_ino == backup_inode and not grown:
+            grown = True
+            with backup.open("ab") as stream:
+                stream.write(b"x" * 4096)
+        return metadata
+
+    real_unlink = safety.Path.unlink
+    observed = []
+
+    def inspect_cleanup(path, *args, **kwargs):
+        if path.name.startswith(".remedyops-restore-"):
+            observed.append(path.stat().st_size)
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(safety.os, "fstat", grow_after_stat)
+    monkeypatch.setattr(safety.Path, "unlink", inspect_cleanup)
+    assert safety.restore_backup_after_verification_failure(
+        target, backup, expected
+    ) == "rollback_failed"
+    assert grown
+    assert observed == [initial_size]
+    assert target.read_bytes() == b"changed=yes\n"
+    assert not list(tmp_path.glob(".remedyops-restore-*"))
