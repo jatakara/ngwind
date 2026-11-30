@@ -44,9 +44,18 @@ def restore_backup_after_verification_failure(
                 metadata = os.fstat(source.fileno())
                 if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
                     return "rollback_failed"
-                for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                remaining = metadata.st_size
+                while remaining:
+                    chunk = source.read(min(1024 * 1024, remaining))
+                    if not chunk:
+                        return "rollback_failed"
+                    remaining -= len(chunk)
                     digest.update(chunk)
                     stream.write(chunk)
+                # Never copy beyond the initially observed size, even if the
+                # backup grows continuously during restoration.
+                if source.read(1):
+                    return "rollback_failed"
                 after = os.fstat(source.fileno())
                 if (metadata.st_size, metadata.st_mtime_ns, metadata.st_ctime_ns) != (
                     after.st_size, after.st_mtime_ns, after.st_ctime_ns
