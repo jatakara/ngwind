@@ -189,3 +189,23 @@ def test_growing_backup_does_not_expand_restore_temp(tmp_path, monkeypatch):
     assert observed == [initial_size]
     assert target.read_bytes() == b"changed=yes\n"
     assert not list(tmp_path.glob(".remedyops-restore-*"))
+
+
+def test_restore_fsync_enospc_preserves_target(tmp_path, monkeypatch):
+    import errno
+
+    target, backup = make_files(tmp_path)
+    expected = digest(backup.read_bytes())
+    calls = []
+
+    def fail_fsync(fd):
+        calls.append(fd)
+        raise OSError(errno.ENOSPC, "simulated disk full")
+
+    monkeypatch.setattr(safety.os, "fsync", fail_fsync)
+    assert safety.restore_backup_after_verification_failure(
+        target, backup, expected
+    ) == "rollback_failed"
+    assert len(calls) == 1
+    assert target.read_bytes() == b"changed=yes\n"
+    assert not list(tmp_path.glob(".remedyops-restore-*"))
