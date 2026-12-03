@@ -209,3 +209,39 @@ def test_restore_fsync_enospc_preserves_target(tmp_path, monkeypatch):
     assert len(calls) == 1
     assert target.read_bytes() == b"changed=yes\n"
     assert not list(tmp_path.glob(".remedyops-restore-*"))
+
+
+def test_postwrite_verification_bounds_reads_on_growth(tmp_path, monkeypatch):
+    target, _ = make_files(tmp_path)
+    expected = digest(target.read_bytes())
+    initial_size = target.stat().st_size
+    real_fstat = safety.os.fstat
+    real_sha256 = safety.hashlib.sha256
+    observed = []
+    grown = False
+
+    class TrackingDigest:
+        def __init__(self):
+            self.inner = real_sha256()
+
+        def update(self, chunk):
+            observed.append(len(chunk))
+            self.inner.update(chunk)
+
+        def hexdigest(self):
+            return self.inner.hexdigest()
+
+    def grow_after_stat(fd):
+        nonlocal grown
+        metadata = real_fstat(fd)
+        if not grown:
+            grown = True
+            with target.open("ab") as stream:
+                stream.write(b"x" * 4096)
+        return metadata
+
+    monkeypatch.setattr(safety.os, "fstat", grow_after_stat)
+    monkeypatch.setattr(safety.hashlib, "sha256", TrackingDigest)
+    assert not safety.verify_restored_bytes(target, expected)
+    assert grown
+    assert sum(observed) == initial_size
