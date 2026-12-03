@@ -109,8 +109,15 @@ def verify_restored_bytes(target: Path, expected_sha256: str) -> bool:
         before = (metadata.st_dev, metadata.st_ino, metadata.st_size, metadata.st_mtime_ns, metadata.st_ctime_ns)
         digest = hashlib.sha256()
         with os.fdopen(fd, "rb", closefd=False) as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            remaining = metadata.st_size
+            while remaining:
+                chunk = stream.read(min(1024 * 1024, remaining))
+                if not chunk:
+                    return False
+                remaining -= len(chunk)
                 digest.update(chunk)
+            if stream.read(1):
+                return False
         after_metadata = os.fstat(fd)
         after = (after_metadata.st_dev, after_metadata.st_ino, after_metadata.st_size, after_metadata.st_mtime_ns, after_metadata.st_ctime_ns)
         if before != after:
