@@ -1,0 +1,34 @@
+{
+  "schema_version": "1.0.0",
+  "baseline_id": "OMNIESOL-SEC-BASELINE",
+  "baseline_version": "0.1.0-draft",
+  "status": "draft_pending_product_owner_approval",
+  "scope": ["standalone", "integrated_k8s", "separated_erp_uc", "erp_only", "uc_only"],
+  "profiles": {
+    "standalone": {"required": ["NET-001", "IAM-001", "IAM-002", "SYS-001", "LOG-001", "BKP-001"]},
+    "integrated_k8s": {"required": ["NET-001", "NET-002", "IAM-001", "IAM-002", "SYS-001", "K8S-001", "K8S-002", "LOG-001", "BKP-001"]},
+    "separated_erp_uc": {"required": ["NET-001", "NET-003", "IAM-001", "IAM-002", "SYS-001", "LOG-001", "BKP-001"]},
+    "erp_only": {"required": ["NET-001", "IAM-001", "IAM-002", "SYS-001", "LOG-001", "BKP-001"]},
+    "uc_only": {"required": ["NET-001", "IAM-001", "IAM-002", "SYS-001", "LOG-001", "BKP-001"]}
+  },
+  "controls": [
+    {"id": "NET-001", "title": "Default-deny network access", "severity": "critical", "verification": "approved_inbound_rules", "expected": "deny_except_approved", "evidence": ["firewall_ruleset", "approved_flow_matrix"], "automatic_remediation": false},
+    {"id": "NET-002", "title": "Kubernetes network segmentation", "severity": "high", "verification": "namespace_network_policies", "expected": "ingress_egress_policy_reviewed", "evidence": ["namespace_inventory", "networkpolicy_yaml", "cni_enforcement_check"], "automatic_remediation": false},
+    {"id": "NET-003", "title": "ERP/UC trust boundary", "severity": "critical", "verification": "approved_erp_uc_flows", "expected": "only_approved_cross_zone_flows", "evidence": ["architecture_diagram", "firewall_ruleset", "uc_erp_flow_tests"], "automatic_remediation": false},
+    {"id": "IAM-001", "title": "Administrative access through authorized identity and audit trail", "severity": "critical", "verification": "privileged_access_review", "expected": "individual_identity_and_logged_access", "evidence": ["account_inventory_redacted", "pam_or_bastion_config", "audit_records_redacted"], "automatic_remediation": false},
+    {"id": "IAM-002", "title": "Service account least privilege", "severity": "high", "verification": "service_account_permissions", "expected": "no_unapproved_admin_privileges", "evidence": ["service_account_inventory", "rbac_or_sudo_rules"], "automatic_remediation": false},
+    {"id": "SYS-001", "title": "OS and middleware configuration integrity", "severity": "high", "verification": "configuration_and_permissions_review", "expected": "vendor_compatible_secure_configuration", "evidence": ["sshd_effective_config", "file_permission_metadata", "patch_inventory"], "automatic_remediation": false},
+    {"id": "K8S-001", "title": "Workload security context", "severity": "high", "verification": "workload_security_context", "expected": "no_unapproved_privileged_or_host_access", "evidence": ["deployment_statefulset_specs", "exception_register"], "automatic_remediation": false},
+    {"id": "K8S-002", "title": "Kubernetes secret and RBAC exposure", "severity": "critical", "verification": "rbac_secrets_review", "expected": "least_privilege_no_plaintext_secret_export", "evidence": ["rbac_summary", "secret_reference_metadata_only"], "automatic_remediation": false},
+    {"id": "LOG-001", "title": "Security audit collection and retention", "severity": "high", "verification": "logging_and_retention_review", "expected": "centralized_immutable_or_tamper_evident_policy", "evidence": ["log_pipeline_config", "retention_policy"], "automatic_remediation": false},
+    {"id": "BKP-001", "title": "Backup recoverability", "severity": "high", "verification": "backup_restore_evidence", "expected": "verified_restore_test_per_rto_rpo", "evidence": ["backup_job_summary", "restore_test_record"], "automatic_remediation": false}
+  ],
+  "exception_schema": {
+    "required_fields": ["control_id", "asset_id", "reason", "risk_owner", "approver", "approval_id", "expires_at", "compensating_controls", "review_date"],
+    "expired_exception_behavior": "non_compliant"
+  },
+  "assessment_statuses": ["PASS", "FAIL", "NOT_APPLICABLE", "NOT_VERIFIED"],
+  "fail_closed_on_missing_evidence": true,
+  "prohibit_evidence": ["passwords", "private_keys", "session_tokens", "plaintext_personal_data"],
+  "default_execution_mode": "read_only"
+}
