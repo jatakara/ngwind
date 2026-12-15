@@ -31,7 +31,10 @@ def restore_backup_after_verification_failure(
         if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_NONBLOCK"):
             return "rollback_failed"
 
-        original_mode = stat.S_IMODE(target.stat().st_mode)
+        original = target.stat(follow_symlinks=False)
+        if not stat.S_ISREG(original.st_mode):
+            return "rollback_failed"
+        original_mode = stat.S_IMODE(original.st_mode)
         fd, name = tempfile.mkstemp(prefix=".remedyops-restore-", dir=target.parent)
         temp_path = Path(name)
         with os.fdopen(fd, "wb") as stream:
@@ -65,7 +68,15 @@ def restore_backup_after_verification_failure(
                 return "rollback_failed"
             stream.flush()
             # Keep unverified backup bytes private until validation succeeds.
+            temporary = os.fstat(stream.fileno())
+            if (temporary.st_uid, temporary.st_gid) != (original.st_uid, original.st_gid):
+                os.fchown(stream.fileno(), original.st_uid, original.st_gid)
             os.fchmod(stream.fileno(), original_mode)
+            restored = os.fstat(stream.fileno())
+            if (restored.st_uid, restored.st_gid, stat.S_IMODE(restored.st_mode)) != (
+                original.st_uid, original.st_gid, original_mode
+            ):
+                return "rollback_failed"
             os.fsync(stream.fileno())
         os.replace(temp_path, target)
         temp_path = None
