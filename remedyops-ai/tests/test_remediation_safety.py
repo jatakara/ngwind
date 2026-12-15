@@ -245,3 +245,43 @@ def test_postwrite_verification_bounds_reads_on_growth(tmp_path, monkeypatch):
     assert not safety.verify_restored_bytes(target, expected)
     assert grown
     assert sum(observed) == initial_size
+
+
+def test_restore_preserves_owner_and_mode(tmp_path):
+    target, backup = make_files(tmp_path)
+    target.chmod(0o640)
+    before = target.stat()
+    assert safety.restore_backup_after_verification_failure(
+        target, backup, digest(backup.read_bytes())
+    ) == "verification_failed_rolled_back"
+    after = target.stat()
+    assert (after.st_uid, after.st_gid, after.st_mode) == (
+        before.st_uid, before.st_gid, before.st_mode
+    )
+
+
+def test_restore_chown_failure_preserves_target(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    target, backup = make_files(tmp_path)
+    real_fstat = safety.os.fstat
+    backup_inode = backup.stat().st_ino
+    calls = []
+
+    def different_owner(fd):
+        metadata = real_fstat(fd)
+        if metadata.st_ino == backup_inode:
+            return metadata
+        return SimpleNamespace(st_uid=metadata.st_uid + 1, st_gid=metadata.st_gid)
+
+    def reject_chown(*args):
+        calls.append(args)
+        raise PermissionError("simulated ownership failure")
+
+    monkeypatch.setattr(safety.os, "fstat", different_owner)
+    monkeypatch.setattr(safety.os, "fchown", reject_chown)
+    assert safety.restore_backup_after_verification_failure(
+        target, backup, digest(backup.read_bytes())
+    ) == "rollback_failed"
+    assert len(calls) == 1
+    assert target.read_bytes() == b"changed=yes\n"
+    assert not list(tmp_path.glob(".remedyops-restore-*"))
