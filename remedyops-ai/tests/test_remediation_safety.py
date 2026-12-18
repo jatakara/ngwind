@@ -261,22 +261,38 @@ def test_restore_preserves_owner_and_mode(tmp_path):
 
 
 def test_restore_chown_failure_preserves_target(tmp_path, monkeypatch):
-    from types import SimpleNamespace
     target, backup = make_files(tmp_path)
     real_fstat = safety.os.fstat
-    backup_inode = backup.stat().st_ino
+    real_mkstemp = safety.tempfile.mkstemp
+    temporary_identity = None
     calls = []
+
+    def track_restore_temp(*args, **kwargs):
+        nonlocal temporary_identity
+        fd, name = real_mkstemp(*args, **kwargs)
+        metadata = real_fstat(fd)
+        temporary_identity = (metadata.st_dev, metadata.st_ino)
+        return fd, name
+
+    class DifferentOwner:
+        def __init__(self, metadata):
+            self.metadata = metadata
+            self.st_uid = metadata.st_uid + 1
+
+        def __getattr__(self, name):
+            return getattr(self.metadata, name)
 
     def different_owner(fd):
         metadata = real_fstat(fd)
-        if metadata.st_ino == backup_inode:
-            return metadata
-        return SimpleNamespace(st_uid=metadata.st_uid + 1, st_gid=metadata.st_gid)
+        if (metadata.st_dev, metadata.st_ino) == temporary_identity:
+            return DifferentOwner(metadata)
+        return metadata
 
     def reject_chown(*args):
         calls.append(args)
         raise PermissionError("simulated ownership failure")
 
+    monkeypatch.setattr(safety.tempfile, "mkstemp", track_restore_temp)
     monkeypatch.setattr(safety.os, "fstat", different_owner)
     monkeypatch.setattr(safety.os, "fchown", reject_chown)
     assert safety.restore_backup_after_verification_failure(
